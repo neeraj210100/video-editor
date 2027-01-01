@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Clean voice, cut silences, add ducked background music. Needs only ffmpeg.
-Usage: python autoedit.py input.mp4 output.mp4 [--music song.mp3]"""
-import argparse, re, subprocess, sys, tempfile
+"""Clean voice, cut silences, add ducked background music. Needs only ffmpeg
+(optionally DeepFilterNet for voice cleanup: --denoise deepfilternet, needs the project .venv).
+Usage: python autoedit.py input.mp4 output.mp4 [--music song.mp3] [--denoise deepfilternet]"""
+import argparse, os, re, subprocess, sys, tempfile
 from pathlib import Path
 
 p = argparse.ArgumentParser()
@@ -13,6 +14,8 @@ p.add_argument("--silence-db", type=float, default=-35, help="quieter than this 
 p.add_argument("--min-silence", type=float, default=0.6, help="seconds")
 p.add_argument("--pad", type=float, default=0.15, help="breathing room around speech")
 p.add_argument("--music-volume", type=float, default=0.15)
+p.add_argument("--denoise", choices=["ffmpeg", "deepfilternet"], default="ffmpeg",
+               help="voice cleanup: built-in ffmpeg chain (default) or DeepFilterNet in the project .venv")
 a = p.parse_args()
 if a.music_only and not a.music:
     p.error("--music-only needs --music")
@@ -32,6 +35,24 @@ def run(*args):
         sys.exit(r.stderr[-3000:])
     return r.stderr
 
+ROOT = Path(__file__).resolve().parent
+DF_SCRIPT = ROOT / "tools" / "denoise_df.py"
+
+def df_python():
+    exe = os.environ.get("AUTOEDIT_DF_PYTHON")
+    if exe:
+        return exe
+    for cand in (ROOT / ".venv" / "Scripts" / "python.exe", ROOT / ".venv" / "bin" / "python"):
+        if cand.exists():
+            return str(cand)
+    sys.exit("--denoise deepfilternet needs the project .venv (Python 3.11 + deepfilternet); see README.md or set AUTOEDIT_DF_PYTHON")
+
+def denoise_df(src, dst):
+    r = subprocess.run([df_python(), str(DF_SCRIPT), str(src), str(dst)],
+                       capture_output=True, text=True, errors="replace")
+    if r.returncode:
+        sys.exit((r.stderr or r.stdout)[-3000:])
+
 DENOISE = "highpass=f=80,afftdn=nr=12:nf=-40:tn=1"
 OUT_OPTS = ["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
 BOOST = "acompressor=threshold=-18dB:ratio=3:attack=10:release=200,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000"
@@ -45,8 +66,14 @@ with tempfile.TemporaryDirectory() as tmp:
     tmp = Path(tmp)
     # 1. Noise reduction
     clean = tmp / "clean.mkv"
-    run("-i", a.input, "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy",
-        "-af", DENOISE, "-c:a", "pcm_s16le", clean)
+    if a.denoise == "deepfilternet":
+        den = tmp / "denoised.wav"
+        denoise_df(a.input, den)
+        run("-i", a.input, "-i", den, "-map", "0:v:0", "-map", "1:a:0",
+            "-c:v", "copy", "-c:a", "pcm_s16le", clean)
+    else:
+        run("-i", a.input, "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy",
+            "-af", DENOISE, "-c:a", "pcm_s16le", clean)
 
     # 2. Find silences
     log = run("-i", clean, "-vn", "-af",

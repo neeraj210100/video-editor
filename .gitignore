@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.env
+enhance.log
+
+# Generated sample outputs (rebuild with samples/build_samples.py + tests/run_sample_test.py)
+samples/out/
+samples/overlays/
+
+# HyperFrames artifacts
+**/.hyperframes/
+**/node_modules/
+**/renders/
