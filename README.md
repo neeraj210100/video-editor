@@ -17,17 +17,48 @@ with optional **DeepFilterNet** voice cleanup, **HyperFrames** title/overlay ren
 | `samples/overlays/intro.mp4` | Rendered intro slate (3.0 s, 90 frames). |
 | `tests/run_sample_test.py` | End-to-end test of the sample pipeline (21 checks). |
 | `scripts/setup.ps1` | Re-creates the DeepFilterNet venv and checks prerequisites. |
-| `music/`, `raw/`, `output/` | Your real footage/music (untouched). |
+| `scripts/render_edit.py` | video-use-style renderer: EDL → per-segment extract (30 ms audio fades) → concat → overlays → subtitles last; `--build-subtitles` builds `edit/master.srt`, `--preview` renders 720p. |
+| `scripts/make_overlays.py` | Builds the 5 callout/spotlight overlays (PIL + ffmpeg) into `edit/animations/`. |
+| `raw/` | **Input:** drop raw recordings here. |
+| `output/` | **Deliverables:** finished videos land here. |
+| `edit/` | video-use working dir: transcripts, EDL, overlays, subtitles, `project.md`. |
+| `music/` | Background music beds. |
 
-## Status (2026-01-01)
+## Status (2026-01-02)
 
 - **DeepFilterNet 0.5.6** - installed and working in `.venv` (Python 3.11). Model `DeepFilterNet3`
   is downloaded automatically on first use to `%LOCALAPPDATA%\DeepFilterNet`.
 - **HyperFrames 0.10.85** (via `npx`, Node 26 + local Chrome + ffmpeg) - intro slate rendered and
   passes `hyperframes check`.
-- **video-use** - **not installed yet**: cloning its repo was blocked by the auto-mode classifier
-  ("Untrusted Code Integration"). See "video-use" below for the manual steps or approve the clone.
+- **video-use** - installed at `~/.claude/skills/video-use`; transcription configured via
+  OpenRouter (`OPENROUTER_API_KEY` / `ELEVENLABS_API_KEY` in env or `.env`).
 - **Sample test** - `20 passed, 0 failed, 1 skipped` (the skip is video-use).
+
+## Daily workflow
+
+1. **Drop raw footage** into `raw\` (e.g. `raw\2026-12-29 15-02-33.mp4`).
+2. **Auto-clean pass** (denoise → cut silences → boost → optional music + intro slate) and write the
+   cleaned source into `output\`:
+   ```powershell
+   .venv\Scripts\python.exe autoedit.py "raw\<take>.mp4" "output\base.mp4" --music "music\the_mountain-no-copyright-443583.mp3" --denoise deepfilternet --intro hyperframes\compositions\intro-slate.html
+   ```
+3. **Editorial pass** in `edit\` (video-use style; open Claude Code, ask it to edit `output\base.mp4`):
+   - Transcribe with ElevenLabs Scribe via OpenRouter → `edit\transcripts\*\*.json`, `edit\takes_packed.md`.
+   - Agree the strategy, then write `edit\edl.json` (word-boundary cuts, overlay windows, subtitles).
+   - Build overlays and subtitles, render preview, review:
+     ```powershell
+     .venv\Scripts\python.exe scripts\make_overlays.py
+     .venv\Scripts\python.exe scripts\render_edit.py --build-subtitles --preview   # → edit\preview.mp4 (720p)
+     .venv\Scripts\python.exe scripts\render_edit.py                               # → edit\final.mp4 (1080p)
+     ```
+4. **Deliver** the final render to `output\`:
+   ```powershell
+   copy edit\final.mp4 "output\final.mp4"
+   ```
+5. Log the session in `edit\project.md`. Commit only the decision files (`edit\edl.json`,
+   `edit\project.md`, `edit\takes_packed.md`, `edit\transcripts\*.json`) plus the scripts — not the
+   rendered videos, screenshots or generated `master.srt`.
+
 
 ## Setup from scratch
 
@@ -99,21 +130,12 @@ npx --yes hyperframes@0.10.85 preview   # live studio in the browser
 The blank project in `hyperframes/` is the starter scaffold: `cd hyperframes && npm run check`.
 Optional agent skills (not installed globally): `npx hyperframes skills update`.
 
-### video-use (pending)
+### video-use
 
-Intended location `~/Developer/video-use`, registered as a Claude Code skill at
-`~/.claude/skills/video-use`. Once allowed, run:
-
-```powershell
-git clone https://github.com/browser-use/video-use "$HOME\Developer\video-use"
-cd "$HOME\Developer\video-use"; uv sync
-cmd /c mklink /J "%USERPROFILE%\.claude\skills\video-use" "%USERPROFILE%\Developer\video-use"
-copy .env.example .env   # then set ELEVENLABS_API_KEY=... (needed for Scribe transcription)
-```
-
-Sanity check without burning credits: `python helpers\timeline_view.py --help`.
-Daily use: `cd` into the footage folder, start `claude`, ask "edit these into a launch video";
-outputs land in `<videos_dir>/edit/`.
+Installed as a Claude Code skill at `~/.claude/skills/video-use`. Transcription uses ElevenLabs
+Scribe through OpenRouter (`OPENROUTER_API_KEY`, or an `sk-or-` key in `ELEVENLABS_API_KEY`, set in
+the environment or `.env` — never inside `edit/`). See **Daily workflow** above for the
+project-specific flow; the skill's helpers live in `~/.claude/skills/video-use/helpers/`.
 
 ## Test sample
 
