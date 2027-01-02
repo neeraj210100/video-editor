@@ -13,7 +13,7 @@ with optional **DeepFilterNet** voice cleanup, **HyperFrames** title/overlay ren
 | `.venv/` | Project Python **3.11** venv: deepfilternet 0.5.6 + deepfilterlib 0.5.6 + torch 2.0.1 (CPU) + torchaudio 2.0.2 + soundfile. |
 | `samples/` | Synthetic test sample (see below). |
 | `samples/sample-intro/` | HyperFrames project for the intro slate (`compositions/sample-slate.html`, 1280x720@30, 3 s). |
-| `hyperframes/` | HyperFrames project scaffolded by `hyperframes init` (blank starter, checked OK). |
+| `hyperframes/` | HyperFrames project scaffolded by `hyperframes init`; contains `compositions/intro-slate.html` (1920x1080@60 intro slate for the real footage). |
 | `samples/overlays/intro.mp4` | Rendered intro slate (3.0 s, 90 frames). |
 | `tests/run_sample_test.py` | End-to-end test of the sample pipeline (21 checks). |
 | `scripts/setup.ps1` | Re-creates the DeepFilterNet venv and checks prerequisites. |
@@ -61,11 +61,24 @@ headless Chrome).
 
 ```powershell
 python autoedit.py input.mp4 output.mp4 [--music song.mp3] [--denoise ffmpeg|deepfilternet]
+OR
+  python autoedit.py ".\2026-12-29 15-02-33.mp4" output.mp4 --music ".\music\the_mountain-no-copyright-443583.mp3" --denoise deepfilternet --intro hyperframes\compositions\intro-slate.html
+
+OR
+  python autoedit.py ".\2026-12-29 15-02-33.mp4" output.mp4 --music ".\music\the_mountain-no-copyright-443583.mp3"
+
+
 ```
 
 - `--denoise deepfilternet` runs `tools/denoise_df.py` through the project `.venv`
   (`AUTOEDIT_DF_PYTHON` overrides the interpreter path). Default stays `ffmpeg` (`highpass + afftdn`).
 - `--music-only` is unchanged (adds music to a finished edit; no denoise/cuts/boost).
+- `--intro PATH` prepends a HyperFrames intro slate (silent) to the finished edit. `PATH` is either
+  a rendered `.mp4` or a `.html` composition, which is rendered on the fly with
+  `hyperframes@0.10.85` (cwd = the composition's project root) at the edit's fps, then scaled/padded
+  to the edit's size. Works with `--music-only` too.
+  `hyperframes/compositions/intro-slate.html` is the 1920x1080 slate for the real footage
+  (OpenRouter "Models & Pricing", 3 s, 60 fps); `output.mp4` was rebuilt with it.
 
 ### DeepFilterNet standalone
 
