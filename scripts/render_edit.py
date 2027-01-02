@@ -1,9 +1,13 @@
 """Render edit/edl.json: per-segment extract -> lossless concat -> overlays -> subtitles LAST.
 
+Captions are generated with --build-subtitles and burned in by default; background music is
+optional (--music), mixed and ducked under the voice at composite time.
+
 Usage:
     python scripts/render_edit.py                # 1080p final + self-check info
     python scripts/render_edit.py --preview      # 720p fast preview
     python scripts/render_edit.py --build-subtitles   # regenerate edit/master.srt first
+    python scripts/render_edit.py --music music/bed.mp3   # optional ducked background music
 """
 from __future__ import annotations
 
@@ -141,7 +145,8 @@ def concat_segments(segs: list[Path], out: Path) -> None:
     run(["-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(out)], "concat")
 
 
-def composite(edl: dict, base: Path, out: Path, srt_path: Path | None, preview: bool) -> None:
+def composite(edl: dict, base: Path, out: Path, srt_path: Path | None, preview: bool,
+              music: Path | None = None, music_volume: float = 0.15) -> None:
     overlays = sorted(edl.get("overlays") or [], key=lambda o: o["start_in_output"])
     inputs = ["-i", str(base)]
     for ov in overlays:
@@ -151,6 +156,7 @@ def composite(edl: dict, base: Path, out: Path, srt_path: Path | None, preview: 
         if not p.exists():
             sys.exit(f"overlay file not found: {p}")
         inputs += ["-i", str(p)]
+    music_idx = len(overlays) + 1
     sc = "1280:720" if preview else "1920:1080"
     style = SUB_STYLE_PREVIEW if preview else SUB_STYLE
     parts = []
@@ -173,21 +179,37 @@ def composite(edl: dict, base: Path, out: Path, srt_path: Path | None, preview: 
         )
     else:
         parts.append(f"[{cur}]null[vout]")
+    if music is not None:
+        # Optional background bed, ducked under the voice (same mix as autoedit.py)
+        inputs += ["-stream_loop", "-1", "-i", str(music)]
+        parts.append(
+            f"[0:a]aresample=48000,asplit=2[voice][key];"
+            f"[{music_idx}:a]aresample=48000,volume={music_volume}[bg];"
+            "[bg][key]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[duck];"
+            "[voice][duck]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.84:level=0[aout]"
+        )
+        audio_map = ["-map", "[aout]"]
+        audio_opts = ["-c:a", "aac", "-b:a", "192k", "-shortest"]
+    else:
+        audio_map = ["-map", "0:a"]
+        audio_opts = ["-c:a", "copy"]
     graph = ";".join(parts)
     (EDIT / "verify").mkdir(parents=True, exist_ok=True)
     (EDIT / "verify" / ("composite_preview.txt" if preview else "composite_final.txt")).write_text(graph, encoding="utf-8")
     crf = "23" if preview else "18"
     preset = "veryfast" if preview else "medium"
-    run(inputs + ["-filter_complex", graph, "-map", "[vout]", "-map", "0:a",
+    run(inputs + ["-filter_complex", graph, "-map", "[vout]", *audio_map,
                   "-c:v", "libx264", "-preset", preset, "-crf", crf, "-pix_fmt", "yuv420p",
-                  "-c:a", "copy", "-movflags", "+faststart", str(out)], "composite")
+                  *audio_opts, "-movflags", "+faststart", str(out)], "composite")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--preview", action="store_true")
-    ap.add_argument("--build-subtitles", action="store_true")
-    ap.add_argument("--no-subtitles", action="store_true")
+    ap.add_argument("--build-subtitles", action="store_true", help="generate edit/master.srt from the transcript")
+    ap.add_argument("--no-subtitles", action="store_true", help="disable the default burned-in captions")
+    ap.add_argument("--music", metavar="PATH", help="optional background music bed (ducked under the voice)")
+    ap.add_argument("--music-volume", type=float, default=0.15, help="background music gain (default 0.15)")
     a = ap.parse_args()
 
     edl = json.loads((EDIT / "edl.json").read_text(encoding="utf-8"))
@@ -196,6 +218,13 @@ def main():
     srt = None if a.no_subtitles else (EDIT / "master.srt")
     if srt is not None and not srt.exists():
         sys.exit("master.srt missing; run with --build-subtitles")
+    music = None
+    if a.music:
+        music = Path(a.music)
+        if not music.is_absolute():
+            music = ROOT / music
+        if not music.exists():
+            sys.exit(f"music file not found: {music}")
 
     print("extracting segments...")
     segs = extract_segments(edl, a.preview)
@@ -204,8 +233,10 @@ def main():
     print(f"  base duration: {probe_duration(base):.3f}s")
 
     out = EDIT / ("preview.mp4" if a.preview else "final.mp4")
-    print(f"compositing -> {out.name} ...")
-    composite(edl, base, out, srt, a.preview)
+    caption_info = "captions on" if srt is not None else "captions off"
+    music_info = f"music: {music.name} @ {a.music_volume}" if music is not None else "no music"
+    print(f"compositing -> {out.name} ({caption_info}, {music_info}) ...")
+    composite(edl, base, out, srt, a.preview, music=music, music_volume=a.music_volume)
     print(f"done: {out}  duration {probe_duration(out):.3f}s")
 
 

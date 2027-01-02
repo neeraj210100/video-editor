@@ -17,7 +17,7 @@ with optional **DeepFilterNet** voice cleanup, **HyperFrames** title/overlay ren
 | `samples/overlays/intro.mp4` | Rendered intro slate (3.0 s, 90 frames). |
 | `tests/run_sample_test.py` | End-to-end test of the sample pipeline (21 checks). |
 | `scripts/setup.ps1` | Re-creates the DeepFilterNet venv and checks prerequisites. |
-| `scripts/render_edit.py` | video-use-style renderer: EDL → per-segment extract (30 ms audio fades) → concat → overlays → subtitles last; `--build-subtitles` builds `edit/master.srt`, `--preview` renders 720p. |
+| `scripts/render_edit.py` | video-use-style renderer: EDL → per-segment extract (30 ms audio fades) → concat → overlays → subtitles last; `--build-subtitles` builds `edit/master.srt` (captions burned in by default), `--preview` renders 720p, optional `--music <bed>` mixes ducked background music at composite time. |
 | `scripts/make_overlays.py` | Builds the 5 callout/spotlight overlays (PIL + ffmpeg) into `edit/animations/`. |
 | `raw/` | **Input:** drop raw recordings here. |
 | `output/` | **Deliverables:** finished videos land here. |
@@ -37,20 +37,26 @@ with optional **DeepFilterNet** voice cleanup, **HyperFrames** title/overlay ren
 ## Daily workflow
 
 1. **Drop raw footage** into `raw\` (e.g. `raw\2026-12-29 15-02-33.mp4`).
-2. **Auto-clean pass** (denoise → cut silences → boost → optional music + intro slate) and write the
-   cleaned source into `output\`:
+2. **Auto-clean pass** (denoise → cut silences → boost → intro slate) and write the cleaned source
+   into `output\`. Keep the base voice-only; background music is added later, optionally, at render time:
    ```powershell
-   .venv\Scripts\python.exe autoedit.py "raw\<take>.mp4" "output\base.mp4" --music "music\the_mountain-no-copyright-443583.mp3" --denoise deepfilternet --intro hyperframes\compositions\intro-slate.html
+   .venv\Scripts\python.exe autoedit.py "raw\<take>.mp4" "output\base.mp4" --denoise deepfilternet --intro hyperframes\compositions\intro-slate.html
    ```
+   (`autoedit.py --music <bed>` still exists if you want a bed baked in early — not recommended,
+   since editorial cuts then leave music seams.)
 3. **Editorial pass** in `edit\` (video-use style; open Claude Code, ask it to edit `output\base.mp4`):
    - Transcribe with ElevenLabs Scribe via OpenRouter → `edit\transcripts\*\*.json`, `edit\takes_packed.md`.
    - Agree the strategy, then write `edit\edl.json` (word-boundary cuts, overlay windows, subtitles).
-   - Build overlays and subtitles, render preview, review:
+   - Build overlays and captions, render preview, review (captions are on by default; background music
+     is optional — add `--music <bed>` only if you want it, ducked under the voice):
      ```powershell
      .venv\Scripts\python.exe scripts\make_overlays.py
-     .venv\Scripts\python.exe scripts\render_edit.py --build-subtitles --preview   # → edit\preview.mp4 (720p)
+     .venv\Scripts\python.exe scripts\render_edit.py --build-subtitles --preview   # → edit\preview.mp4 (720p), captions, no music
+     .venv\Scripts\python.exe scripts\render_edit.py --build-subtitles --preview --music "music\the_mountain-no-copyright-443583.mp3"
      .venv\Scripts\python.exe scripts\render_edit.py                               # → edit\final.mp4 (1080p)
+     .venv\Scripts\python.exe scripts\render_edit.py --music "music\the_mountain-no-copyright-443583.mp3"   # optional music bed
      ```
+     `--no-subtitles` turns captions off; `--music-volume 0.15` sets the bed gain.
 4. **Deliver** the final render to `output\`:
    ```powershell
    copy edit\final.mp4 "output\final.mp4"
@@ -101,6 +107,7 @@ OR
 
 ```
 
+- `--music` is optional; omit it for voice-only output. `--music-volume` sets the bed gain (default 0.15).
 - `--denoise deepfilternet` runs `tools/denoise_df.py` through the project `.venv`
   (`AUTOEDIT_DF_PYTHON` overrides the interpreter path). Default stays `ffmpeg` (`highpass + afftdn`).
 - `--music-only` is unchanged (adds music to a finished edit; no denoise/cuts/boost).

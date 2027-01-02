@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Clean voice, cut silences, add ducked background music, optional HyperFrames intro slate.
+"""Clean voice, cut silences, optionally add ducked background music, optional HyperFrames intro slate.
+Background music is opt-in (--music); without it the output is voice-only.
 Needs only ffmpeg by default (DeepFilterNet for --denoise deepfilternet needs the project .venv;
 --intro <composition.html> needs Node/npx + the HyperFrames CLI).
 Usage: python autoedit.py input.mp4 output.mp4 [--music song.mp3] [--denoise deepfilternet] [--intro slate.mp4|slate.html]"""
